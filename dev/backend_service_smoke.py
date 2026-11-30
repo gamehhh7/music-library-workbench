@@ -49,8 +49,10 @@ def run(root,runtime,number):
     since=time.monotonic();owned_job=gui._create_kill_on_close_job()
     with logpath.open('xb',buffering=0) as logfile:
         cmd=[str(exe),'--host','127.0.0.1','--host-port',str(port),'--guest-port','12340','--accel','tcg']
-        proc=subprocess.Popen(cmd,cwd=RUNTIME,env=env,stdin=subprocess.DEVNULL,stdout=logfile,stderr=subprocess.STDOUT,creationflags=subprocess.CREATE_NO_WINDOW)
+        from process_owner import spawn_backend
+        proc=spawn_backend(cmd,cwd=RUNTIME,env=env,stdin=subprocess.DEVNULL,stdout=logfile,stderr=subprocess.STDOUT,creationflags=subprocess.CREATE_NO_WINDOW)
         data['launcher_pid']=proc.pid
+        data['temporary_backend_drive']=Path(proc.args[0]).drive if Path(proc.args[0]).drive.casefold()!=exe.drive.casefold() else None
         data['assigned_job']=bool(owned_job and gui._assign_to_job(owned_job,proc))
         try:
             while time.monotonic()-since<170 and proc.poll() is None:
@@ -88,9 +90,10 @@ def run(root,runtime,number):
             data['listener_remaining']=sock.connect_ex(('127.0.0.1',port))==0
             sock.close()
             data['launcher_return_after_stop']=proc.poll()
+            data['alias_released']=not data['temporary_backend_drive'] or not Path(proc.args[0]).exists()
             atomic_json(report,data)
     print(json.dumps(data,ensure_ascii=False),flush=True)
-    return (data['assigned_job'] and bool(data['children']) and not data['children_remaining']
+    return (data['assigned_job'] and data['alias_released'] and bool(data['children']) and not data['children_remaining']
             and not data['listener_remaining'] and data['launcher_return_after_stop'] is not None
             and data['status']==data.get('second_status')==dict(http=200,code=0,regions=0)
             and data.get('application')==dict(reachable=True,ok=True,ready=False,regions=[])

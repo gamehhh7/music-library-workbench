@@ -31,6 +31,7 @@ if not getattr(sys, 'frozen', False):
 
 import decrypt_movpkg as engine     # noqa: E402
 from gui_tasks import TaskUI
+from process_owner import spawn_backend
 
 import movpkg_decrypt as MP         # noqa: E402
 
@@ -684,7 +685,7 @@ class App(TaskUI):
             logdir.mkdir(parents=True,exist_ok=True)
             self._wrapper_logpath = logdir / f'wrapper-{time.time_ns()}.log'
             with self._wrapper_logpath.open('x',encoding='utf-8') as logfile:
-                self.wrapper_proc = subprocess.Popen(
+                self.wrapper_proc = spawn_backend(
                     args,cwd=str(exe.parent),stdin=subprocess.DEVNULL,stdout=logfile,
                     stderr=subprocess.STDOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
             # 绑进 Job Object：本 GUI 一退出就自动连带杀掉 wrapper + qemu

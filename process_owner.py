@@ -123,3 +123,73 @@ def stop_tree(proc, job=None, timeout=15):
             if time.monotonic() >= deadline:
                 raise TimeoutError('本次服务进程树尚未完全退出')
             time.sleep(0.05)
+
+
+class _UnicodeString(ctypes.Structure):
+    _fields_ = [('length', w.USHORT), ('capacity', w.USHORT), ('text', w.LPWSTR)]
+
+
+class _ObjectAttributes(ctypes.Structure):
+    _fields_ = [('length', w.ULONG), ('root', w.HANDLE), ('name', ctypes.POINTER(_UnicodeString)),
+                ('flags', w.ULONG), ('security', ctypes.c_void_p), ('qos', ctypes.c_void_p)]
+
+
+def _unicode_string(value):
+    buffer = ctypes.create_unicode_buffer(value)
+    length = len(value.encode('utf-16-le'))
+    return _UnicodeString(length, length+2, ctypes.cast(buffer,w.LPWSTR))
+
+
+def _temporary_drive(directory, kernel):
+    """Create a temporary DOS object in this logon session. No permanent mount or files."""
+    create = ctypes.WinDLL('ntdll').NtCreateSymbolicLinkObject
+    create.argtypes = (ctypes.POINTER(w.HANDLE), w.ULONG, ctypes.POINTER(_ObjectAttributes),
+                       ctypes.POINTER(_UnicodeString))
+    create.restype = w.LONG
+    path = str(directory)
+    if path.startswith('\\\\'):
+        path = 'UNC\\' + path[2:]
+    target = _unicode_string('\\??\\' + path)
+    kernel.GetLogicalDrives.restype = w.DWORD
+    kernel.QueryDosDeviceW.argtypes = (w.LPCWSTR, w.LPWSTR, w.DWORD)
+    existing = ctypes.create_unicode_buffer(32768)
+    taken = kernel.GetLogicalDrives()
+    for index in range(25, 2, -1):
+        drive = chr(ord('A') + index) + ':'
+        if taken & (1 << index) or kernel.QueryDosDeviceW(drive,existing,len(existing)):
+            continue
+        if ctypes.get_last_error() != 2:  # Only use a name proven absent.
+            continue
+        name = _unicode_string('\\??\\' + drive)
+        # CASE_INSENSITIVE | INHERIT. Never request OPENIF or PERMANENT.
+        attr = _ObjectAttributes(ctypes.sizeof(_ObjectAttributes),None,ctypes.pointer(name),
+                                 0x42,None,None)
+        handle = w.HANDLE()
+        status = create(ctypes.byref(handle),1,ctypes.byref(attr),ctypes.byref(target))
+        if status == 0:
+            return drive, handle
+        if status & 0xffffffff != 0xc0000035:  # A concurrent allocator won this name.
+            raise OSError(f'无法创建后端的临时英文路径（NTSTATUS {status & 0xffffffff:#x}）。请将后端放在英文路径。')
+    raise OSError('没有空闲盘符可供后端临时使用。请将后端放在英文路径。')
+
+
+def spawn_backend(args, *, cwd, **options):
+    """The external Windows launcher needs an ASCII spelling for its own files."""
+    from pathlib import Path
+    directory = Path(cwd).resolve()
+    if os.name != 'nt' or str(directory).isascii():
+        return subprocess.Popen(args,cwd=cwd,**options)
+    kernel = _kernel()
+    drive, handle = _temporary_drive(directory,kernel)
+    try:
+        mapped = Path(drive + '\\') / Path(args[0]).name
+        if not os.path.samefile(mapped, directory / mapped.name):
+            raise OSError('临时英文路径没有指向所选的后端程序。')
+        # Keep the name until the launcher exits, even if the GUI exits first.
+        # Windows removes the object automatically when its last handle closes.
+        startup = subprocess.STARTUPINFO(lpAttributeList={'handle_list':[int(handle.value)]})
+        return subprocess.Popen([str(mapped),*args[1:]],cwd=mapped.parent,
+                                startupinfo=startup,close_fds=True,**options)
+    finally:
+        kernel.CloseHandle(handle)
+

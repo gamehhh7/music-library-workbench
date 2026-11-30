@@ -59,7 +59,23 @@ def verify(work):
         if owner.poll() is None:stop_tree(owner)
         unrelated.terminate()
         unrelated.wait(timeout=5)
-    results=['source compiles','write guard','package change','cross-process mutex','owned tree and unrelated process']
+    # Let the creator exit immediately. Only the child owns the temporary name.
+    alias_folder=work/'外部 服务'
+    alias_folder.mkdir()
+    import shutil
+    ping=alias_folder/'ping.exe'
+    shutil.copyfile(Path(os.environ['SystemRoot'])/'System32/ping.exe',ping)
+    code=('import sys,subprocess; from pathlib import Path; from process_owner import spawn_backend; '
+          "p=spawn_backend([sys.argv[1],'-n','4','127.0.0.1'],cwd=Path(sys.argv[1]).parent,"
+          'stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL); print(p.args[0])')
+    result=subprocess.run([sys.executable,'-B','-c',code,str(ping)],cwd=PROJECT,check=True,
+                          capture_output=True,text=True,timeout=10)
+    alias=Path(result.stdout.strip())
+    assert str(alias).isascii() and alias.drive!=ping.drive and os.path.samefile(alias,ping)
+    until=time.monotonic()+12
+    while alias.exists() and time.monotonic()<until:time.sleep(.05)
+    assert not alias.exists() and ping.is_file()
+    results=['temporary Unicode backend path expires with child','source compiles','write guard','package change','cross-process mutex','owned tree and unrelated process']
     (work/'results.json').write_text(json.dumps({'passed':results},indent=2),encoding='utf8')
     print('PASS ' + ', '.join(results))
 

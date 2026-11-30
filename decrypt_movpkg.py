@@ -409,8 +409,9 @@ def wrapper_login(exe, user: str, password: str, *,
         args += list(extra_args)
 
     log('启动 wrapper 登录（2FA 会在请求发出后提示）…')
+    from process_owner import spawn_backend
     creation = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
-    proc = subprocess.Popen(args, cwd=str(exe.parent), stdin=subprocess.PIPE,
+    proc = spawn_backend(args, cwd=str(exe.parent), stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True, encoding='utf-8', errors='replace',
                             bufsize=1, creationflags=creation)

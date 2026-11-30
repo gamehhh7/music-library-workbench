@@ -10,7 +10,7 @@ Windows x64 是受测环境。源码使用 Tk、FFmpeg、FFprobe 与 requirement
 
 ## 自动检查
 
-Windows CI 使用标准库即可验证活动源码语法、Win32 读保护、源包指纹、跨进程互斥，以及停止所拥有的进程树时保留独立进程。如下命令均从仓库根目录运行。每次使用新的工作目录。
+Windows CI 使用标准库即可验证活动源码语法、Win32 读保护、源包指纹、跨进程互斥，停止所拥有的进程树时保留独立进程，以及含中文的后端目录在启动器退出后仍可用、子进程退出后释放临时盘符。如下命令均从仓库根目录运行。每次使用新的工作目录。
 
 ```powershell
 $run = Join-Path ([IO.Path]::GetTempPath()) ("music-workbench-" + [guid]::NewGuid())
