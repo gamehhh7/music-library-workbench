@@ -718,11 +718,19 @@ class App(TaskUI):
         generation = self._service_generation
         if not p:
             return
-        time.sleep(6)
-        rc = p.poll()
-        if self.wrapper_proc is not p or generation!=self._service_generation:
+        try:
+            rc = p.wait(timeout=6)
+        except subprocess.TimeoutExpired:
+            rc = p.wait()
+            def report_exit():
+                if self.wrapper_proc is p and generation == self._service_generation and not self._closing:
+                    self._wrapper_online = False
+                    self._set_service_status(f'服务已退出 · 返回码 {rc}', '#c00000')
+                    self.log(f'本窗口的服务已退出（返回码 {rc}），可查看日志并重新启动。','err')
+                    self._update_actions()
+            self.q.put(('call',report_exit))
             return
-        if rc is None:
+        if self.wrapper_proc is not p or generation!=self._service_generation:
             return
         forced = bool(accel_args)
         if forced and attempt == 1:

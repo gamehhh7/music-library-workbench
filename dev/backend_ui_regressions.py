@@ -353,6 +353,23 @@ def audit_fixes(root):
         assert app.f_in.winfo_manager() == '' and app.f_list.winfo_manager() == 'pack' and app.txt.winfo_manager() == 'pack'
         app.var_theme.set('暗色'); app._apply_theme(); tk.update()
         app.var_theme.set('浅色'); app._apply_theme(); tk.update()
+        # A guest can exit well after the initial six-second startup check.
+        class LateExit:
+            def wait(self, timeout=None):
+                if timeout is not None:
+                    raise subprocess.TimeoutExpired('fixture',timeout)
+                return 7
+            def poll(self):return 7
+        from queue import Queue
+        child=LateExit()
+        callbacks=Queue()
+        with patch.object(app,'wrapper_proc',child),patch.object(app,'q',callbacks):
+            app._wrapper_online=True
+            app._watch_exit(Path('fixture.exe'),[],1)
+            tag,notify=callbacks.get_nowait()
+            assert tag=='call'
+            notify()
+            assert not app._wrapper_online and '返回码 7' in str(app.lbl_status['text'])
         app._records = []
         try:
             app.export_report()
