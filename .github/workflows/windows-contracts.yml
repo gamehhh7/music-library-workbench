@@ -1,0 +1,16 @@
+name: Windows contracts
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check source and Windows file and process contracts
+        shell: pwsh
+        run: python -B dev/windows_contracts.py --work "$env:RUNNER_TEMP/music-workbench-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
